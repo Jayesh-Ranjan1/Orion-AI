@@ -29,7 +29,6 @@ Supported providers:
 
 - `LLM_PROVIDER=groq` with `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_BASE_URL`
 - `LLM_PROVIDER=gemini` with `GEMINI_API_KEY`, `GEMINI_MODEL`
-- `LLM_PROVIDER=grok` with `XAI_API_KEY`, `GROK_MODEL`, `GROK_BASE_URL`
 
 ## GET /cache/stats
 

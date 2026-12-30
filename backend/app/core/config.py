@@ -14,10 +14,6 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite+aiosqlite:///./orion_ai.sqlite3"
     llm_provider: str = "groq"
-    xai_api_key: str | None = None
-    grok_api_key: str | None = None
-    grok_model: str = "grok-3-mini"
-    grok_base_url: str = "https://api.x.ai/v1"
     groq_api_key: str | None = None
     groq_model: str = "llama-3.1-8b-instant"
     groq_base_url: str = "https://api.groq.com/openai/v1"
@@ -30,8 +26,6 @@ class Settings(BaseSettings):
     admin_password_hash: SecretStr | None = None
     session_cookie_secure: bool = True
     visitor_model: str = ""
-    hf_token: SecretStr | None = None
-    hf_space_api_name: str = ""
     searxng_url: str = ""
     web_trusted_domains: str = ""
     chat_requests_per_minute: int = Field(default=30, ge=1, le=600)
@@ -45,11 +39,6 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
-
-    @property
-    def active_xai_api_key(self) -> str | None:
-        """Return XAI_API_KEY with backward compatibility for older GROK_API_KEY files."""
-        return self.xai_api_key or self.grok_api_key
 
 
 def get_settings() -> Settings:

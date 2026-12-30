@@ -136,7 +136,7 @@ class SmartModelRouter:
     def _manual_decision(self, task_type: TaskType, required: list[Capability], complexity: int) -> RoutingDecision:
         """Return a decision for the user-selected manual provider when capable."""
         active_provider = self._provider_registry.active_provider_id()
-        if active_provider in {"ollama", "huggingface"}:
+        if active_provider == "ollama":
             profile = next(profile for profile in self._provider_registry.profiles() if profile.id == active_provider)
             return self._provider_decision(
                 ProviderExecutionMode.MANUAL, task_type, required, profile,

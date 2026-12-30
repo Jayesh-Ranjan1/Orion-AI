@@ -58,23 +58,4 @@ PROVIDER_MODEL_PROFILES: dict[str, list[ModelProfile]] = {
             priority=82,
         ),
     ],
-    "grok": [
-        ModelProfile(
-            id="grok-3-mini",
-            display_name="Grok 3 Mini",
-            capabilities={
-                Capability.TEXT_GENERATION,
-                Capability.REASONING,
-                Capability.CODE_GENERATION,
-                Capability.STRUCTURED_OUTPUT,
-                Capability.SUMMARIZATION,
-                Capability.CURRENT_INFORMATION,
-            },
-            quality_score=84,
-            latency_score=76,
-            cost_score=70,
-            context_score=78,
-            priority=76,
-        )
-    ],
 }

@@ -29,20 +29,16 @@ type SettingsPageProps = {
   onSwitchProvider: (request: ProviderSwitchRequest) => Promise<ProviderOperationResponse>;
 };
 
-const providerOptions: RuntimeProvider[] = ["groq", "gemini", "grok", "ollama", "huggingface"];
+const providerOptions: RuntimeProvider[] = ["groq", "gemini", "ollama"];
 
 function providerKey(providerName?: string): RuntimeProvider | undefined {
   const normalized = providerName?.toLowerCase() ?? "";
   if (normalized.includes("ollama")) return "ollama";
-  if (normalized.includes("hugging")) return "huggingface";
   if (normalized.includes("gemini")) {
     return "gemini";
   }
   if (normalized.includes("groq")) {
     return "groq";
-  }
-  if (normalized.includes("grok")) {
-    return "grok";
   }
   return undefined;
 }
@@ -96,7 +92,6 @@ export default function SettingsPage({
   const [discoveryStatus, setDiscoveryStatus] = useState("");
   const [discoveryRevision, setDiscoveryRevision] = useState(0);
   const isOllama = selectedProvider === "ollama";
-  const isSpace = selectedProvider === "huggingface";
   const [mode, setMode] = useState("MANUAL");
   useEffect(() => setMode(providerConfig?.execution_mode ?? "MANUAL"), [providerConfig?.execution_mode]);
 
@@ -135,9 +130,9 @@ export default function SettingsPage({
   const providerRequest: ProviderSwitchRequest = {
     execution_mode: mode,
     provider: selectedProvider,
-    api_key: !isOllama && !isSpace && apiKey.trim() ? apiKey.trim() : null,
+    api_key: !isOllama && apiKey.trim() ? apiKey.trim() : null,
     model: model.trim() ? model.trim() : null,
-    base_url: !isOllama && !isSpace && baseUrl.trim() ? baseUrl.trim() : null,
+    base_url: !isOllama && baseUrl.trim() ? baseUrl.trim() : null,
   };
 
   async function handleTestProvider() {
@@ -245,7 +240,7 @@ export default function SettingsPage({
               </div>
               <h3 className="mt-3 text-xl font-semibold text-zinc-50">Dynamic Provider Switching</h3>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">
-                Test and activate Gemini, Groq, or xAI/Grok at runtime. Failed tests do not replace the current provider.
+                Test and activate Gemini, Groq, or Ollama at runtime. Failed tests do not replace the current provider.
               </p>
             </div>
             <button
@@ -318,7 +313,6 @@ export default function SettingsPage({
                     </select>
                   ) : <input
                     value={model}
-                    readOnly={isSpace}
                     onChange={(event) => setModel(event.target.value)}
                     className="w-full rounded-2xl border border-white/10 bg-zinc-950/80 px-4 py-3 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-[#F5C46A]/45 focus:ring-2 focus:ring-[#F5C46A]/30"
                     placeholder="Provider model"
@@ -334,7 +328,7 @@ export default function SettingsPage({
                     <RefreshCw className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
-              ) : isSpace ? <p className="mt-4 text-sm text-zinc-300">Private Space · Server credentials · Manual only</p> : <>
+              ) : <>
               <label className="mt-4 block space-y-2 text-sm text-zinc-300">
                 API Key
                 <div className="relative">

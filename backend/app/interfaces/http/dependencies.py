@@ -3,7 +3,6 @@
 import hmac
 import json
 import secrets
-from app.core.errors import LLMConfigurationError, LLMProviderDiagnosticError
 from time import perf_counter
 
 from app.application.ports.cache import CacheProvider
@@ -41,16 +40,11 @@ def _provider_manager_signature(settings: Settings) -> tuple[object, ...]:
         settings.llm_provider,
         settings.provider_execution_mode,
         settings.gemini_api_key,
-        settings.hf_token,
-        settings.hf_space_api_name,
         settings.gemini_model,
         settings.ollama_model,
         settings.groq_api_key,
         settings.groq_model,
         settings.groq_base_url,
-        settings.active_xai_api_key,
-        settings.grok_model,
-        settings.grok_base_url,
         settings.runtime_provider_config_path,
     )
 
@@ -149,8 +143,6 @@ def _admin_llm_handler(session_id: str, executions: list | None = None) -> LLMHa
     def cache_scope(provider: str | None) -> str:
         config = snapshot or get_provider_config_manager().get_provider_config(provider)
         fields = ["admin", session_id, config.provider, config.model, config.base_url, config.api_key]
-        if config.provider == "huggingface":
-            fields.append(get_settings().hf_space_api_name)
         return hmac.digest(_cache_scope_secret, json.dumps(fields).encode(), "sha256").hex()
 
     def service(provider=None):
@@ -169,20 +161,13 @@ def _admin_llm_handler(session_id: str, executions: list | None = None) -> LLMHa
             adapter = None
             mode = manager.get_execution_mode()
             start = perf_counter()
-            failure = None
-            try:
-                answer = await super().handle(message, config.provider)
-            except (LLMConfigurationError, LLMProviderDiagnosticError) as exc:
-                if config.provider != "huggingface":
-                    raise
-                failure = str(exc)
-                answer = failure
+            answer = await super().handle(message, config.provider)
             if executions is not None:
                 category = TaskClassifier().classify(DecomposedTask(message, "generation", TaskExecutionType.LLM))
                 executions.append(dict(model=config.model, provider=config.provider, mode=mode,
-                    category=category.value, reason=failure or "Configured provider execution.",
+                    category=category.value, reason="Configured provider execution.",
                     location="Local" if config.provider == "ollama" else "External",
-                    status="Failed" if failure else "Generated" if self.last_used_llm else "Cached", fallback=False,
+                    status="Generated" if self.last_used_llm else "Cached", fallback=False,
                     latency_ms=round((perf_counter() - start) * 1000),
                     **({"inference_ms": self.last_provider_time_ms} if self.last_used_llm else {}),
                     usage=getattr(adapter, "usage", {}).copy()))

@@ -179,7 +179,7 @@ export type MissionMessage = {
   createdAt: number;
 };
 
-export type ProviderState = "groq" | "grok" | "gemini" | "ollama" | "huggingface" | "offline";
+export type ProviderState = "groq" | "gemini" | "ollama" | "offline";
 
 export type AppPage = "mission-control" | "mission-logs" | "mission-status" | "control-center" | "about-orion" | "settings";
 

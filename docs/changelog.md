@@ -2,6 +2,11 @@
 
 Purpose: record notable project changes over time.
 
+## Sprint 9.18C
+
+- Removed the Grok integration. Legacy Grok selections resolve to Ollama AUTO;
+  saved conversations and historical Mission Reports are not rewritten.
+
 ## 0.1.0
 
 - Initialized the Orion AI project skeleton.

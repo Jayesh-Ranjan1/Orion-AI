@@ -57,7 +57,7 @@ def test_manager_lists_all_supported_providers_without_plaintext_keys(tmp_path: 
 
     statuses = manager.list_statuses()
 
-    assert {status.provider for status in statuses} == {"Gemini", "Groq", "Grok", "Ollama", "Hugging Face"}
+    assert {status.provider for status in statuses} == {"Gemini", "Groq", "Ollama"}
     groq = next(status for status in statuses if status.provider == "Groq")
     assert groq.configured is True
     assert groq.connected is False
@@ -137,7 +137,7 @@ def test_short_key_is_rejected_before_activation(tmp_path: Path) -> None:
     """Provider keys that are obviously invalid should not be activated."""
     manager = build_manager(tmp_path)
 
-    result = anyio.run(manager.activate_provider, "grok", "short", "grok-test")
+    result = anyio.run(manager.activate_provider, "groq", "short", "groq-test")
 
     assert result.success is False
     assert result.active_provider == "Groq"

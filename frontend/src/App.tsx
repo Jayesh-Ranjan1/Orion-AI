@@ -78,7 +78,11 @@ function readSettings(): UiSettings {
   }
 
   try {
-    return { ...initialSettings, ...JSON.parse(storedSettings) } as UiSettings;
+    const saved = { ...initialSettings, ...JSON.parse(storedSettings) } as UiSettings;
+    if (!["ollama", "gemini", "groq", "offline"].includes(saved.defaultProvider)) {
+      saved.defaultProvider = "ollama";
+    }
+    return saved;
   } catch {
     return initialSettings;
   }
@@ -314,7 +318,7 @@ export default function App() {
     try {
       const activeProvider = providerStatus?.current_provider.toLowerCase();
       const extendedTimeout = !admin || providerConfig?.execution_mode === "AUTOMATIC"
-        || activeProvider === "ollama" || activeProvider === "hugging face";
+        || activeProvider === "ollama";
       const [result] = await Promise.all([sendMission(trimmedPrompt, extendedTimeout), sleep(1100)]);
       if (result.orion_insight.used_llm) {
         setProviderState(providerStateFromName(result.orion_insight.provider, true));

@@ -31,27 +31,22 @@ from app.infrastructure.llm.provider import (
 )
 
 from app.infrastructure.llm.providers.ollama_provider import DEFAULT_OLLAMA_URL, OllamaProvider
-from app.infrastructure.llm.providers.huggingface_provider import SPACE_MODEL
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODELS = {
-    "huggingface": SPACE_MODEL,
     "ollama": "",
     "gemini": "gemini-2.0-flash",
     "groq": "llama-3.1-8b-instant",
-    "grok": "grok-3-mini",
 }
 
 DEFAULT_BASE_URLS = {
-    "huggingface": None,
     "ollama": DEFAULT_OLLAMA_URL,
     "gemini": None,
     "groq": "https://api.groq.com/openai/v1",
-    "grok": "https://api.x.ai/v1",
 }
 
-SUPPORTED_PROVIDERS = ("gemini", "groq", "grok", "ollama", "huggingface")
+SUPPORTED_PROVIDERS = ("gemini", "groq", "ollama")
 SUPPORTED_EXECUTION_MODES = ("AUTOMATIC", "MANUAL", "LOCAL_ONLY")
 DEFAULT_EXECUTION_MODE = "MANUAL"
 
@@ -99,7 +94,7 @@ class ManagedProviderConfig:
             model=self.model,
             status=self.status.value,
             base_url=self.base_url,
-            api_key_masked=None if self.provider == "huggingface" else mask_api_key(self.api_key),
+            api_key_masked=mask_api_key(self.api_key),
             last_tested_at=self.last_tested_at,
             latency_ms=self.latency_ms,
             message=self.message,
@@ -223,6 +218,8 @@ class ProviderConfigManager:
         self._execution_mode = self._normalize_execution_mode(settings.provider_execution_mode)
         active_provider = normalize_provider_name(settings.llm_provider)
         self._active_provider = active_provider if active_provider in SUPPORTED_PROVIDERS else "groq"
+        if active_provider in {"huggingface", "grok"}:
+            self._active_provider, self._execution_mode = "ollama", "AUTOMATIC"
         self._load_persistent_config()
 
     def get_active_provider(self) -> str:
@@ -274,8 +271,6 @@ class ProviderConfigManager:
     def update_api_key(self, provider: str, api_key: str) -> ManagedProviderConfig:
         """Update a provider API key in memory without activating it."""
         normalized = normalize_provider_name(provider)
-        if normalized == "huggingface":
-            raise LLMConfigurationError("Hugging Face credentials are server-configured only.")
         current = self.get_provider_config(normalized)
         updated = replace(
             current,
@@ -289,8 +284,6 @@ class ProviderConfigManager:
     def update_model(self, provider: str, model: str) -> ManagedProviderConfig:
         """Update a provider model in memory without activating it."""
         normalized = normalize_provider_name(provider)
-        if normalized == "huggingface" and model.strip() != SPACE_MODEL:
-            raise LLMConfigurationError("The Space has a fixed model.")
         current = self.get_provider_config(normalized)
         model_value = model.strip() or DEFAULT_MODELS[normalized]
         updated = replace(current, model=model_value)
@@ -327,6 +320,8 @@ class ProviderConfigManager:
     ) -> ProviderOperationResult:
         """Test a candidate provider configuration without activating it."""
         started_at = perf_counter()
+        if normalize_provider_name(provider) in {"huggingface", "grok"}:
+            raise LLMConfigurationError("This inference provider is disabled.")
         candidate = self._safe_candidate_config(provider, api_key, model, base_url)
 
         try:
@@ -381,10 +376,6 @@ class ProviderConfigManager:
     ) -> ProviderOperationResult:
         """Test and activate a provider only when validation succeeds."""
         previous_provider = self._active_provider
-        if normalize_provider_name(provider) == "huggingface" and self._normalize_execution_mode(
-            execution_mode or self.get_execution_mode()
-        ) != "MANUAL":
-            raise LLMConfigurationError("Hugging Face activation requires MANUAL mode.")
         result = await self.test_connection(provider, api_key, model, base_url)
         candidate_provider = normalize_provider_name(provider)
 
@@ -472,10 +463,6 @@ class ProviderConfigManager:
         """Merge form values over existing provider configuration."""
         normalized = normalize_provider_name(provider)
         current = self.get_provider_config(normalized)
-        if normalized == "huggingface":
-            if api_key is not None or base_url is not None or (model and model != SPACE_MODEL):
-                raise LLMConfigurationError("Hugging Face Space settings are server-configured only.")
-            return current
         key = api_key.strip() if api_key is not None else current.api_key
         if normalized == "ollama":
             key = None
@@ -529,21 +516,11 @@ class ProviderConfigManager:
             model=settings.gemini_model,
             base_url=None,
         )
-        providers["huggingface"] = self._merge_provider_from_settings(
-            providers["huggingface"], settings.hf_token.get_secret_value() if settings.hf_token else None,
-            SPACE_MODEL, None,
-        )
         providers["groq"] = self._merge_provider_from_settings(
             providers["groq"],
             api_key=settings.groq_api_key,
             model=settings.groq_model,
             base_url=settings.groq_base_url,
-        )
-        providers["grok"] = self._merge_provider_from_settings(
-            providers["grok"],
-            api_key=settings.active_xai_api_key,
-            model=settings.grok_model,
-            base_url=settings.grok_base_url,
         )
         return providers
 
@@ -578,6 +555,8 @@ class ProviderConfigManager:
                 self._load_provider_payloads(provider_data)
             if active in SUPPORTED_PROVIDERS:
                 self._active_provider = active
+            elif active in {"huggingface", "grok"}:
+                self._active_provider, self._execution_mode = "ollama", "AUTOMATIC"
         except Exception:
             logger.exception(
                 "Runtime provider configuration could not be loaded. "
@@ -589,8 +568,6 @@ class ProviderConfigManager:
         for provider, payload in provider_data.items():
             normalized = normalize_provider_name(provider)
             if normalized not in SUPPORTED_PROVIDERS or not isinstance(payload, dict):
-                continue
-            if normalized == "huggingface":
                 continue
 
             current = self._providers[normalized]
@@ -622,7 +599,7 @@ class ProviderConfigManager:
             payload = asdict(config)
             payload.pop("api_key", None)
             payload["status"] = config.status.value
-            key = config.api_key if provider != "huggingface" else None
+            key = config.api_key
             payload["api_key_masked"] = mask_api_key(key)
             payload["api_key_protected"] = self._protector.protect(key) if key else None
             data["providers"][provider] = payload

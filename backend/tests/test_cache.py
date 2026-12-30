@@ -29,7 +29,7 @@ def test_llm_handler_reuses_cached_response_for_normalized_prompt() -> None:
     fake_chat_service = FakeChatService()
     handler = LLMHandler(
         chat_service_factory=lambda: fake_chat_service,
-        provider_name_factory=lambda: "Grok",
+        provider_name_factory=lambda: "Groq",
         cache_provider=cache,
     )
 

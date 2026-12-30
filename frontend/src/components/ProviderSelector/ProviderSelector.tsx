@@ -9,7 +9,7 @@ type ProviderSelectorProps = {
   onSelectProvider: (provider: ProviderState) => void;
 };
 
-const providerOptions: ProviderState[] = ["groq", "gemini", "grok", "ollama"];
+const providerOptions: ProviderState[] = ["groq", "gemini", "ollama"];
 
 export default function ProviderSelector({ activeProvider, selectedProvider, onSelectProvider }: ProviderSelectorProps) {
   return (

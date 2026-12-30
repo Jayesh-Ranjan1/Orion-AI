@@ -15,7 +15,7 @@ Sprint 2 includes:
 
 - `GET /health`
 - `POST /chat`
-- Grok as the first isolated LLM provider
+- Ollama, Gemini and Groq provider adapters
 
 Sprint 3 includes:
 
@@ -32,6 +32,5 @@ Purpose: keep provider-specific code out of application services and HTTP endpoi
 
 - `app/infrastructure/llm/provider.py`: base provider interface.
 - `app/infrastructure/llm/factory.py`: returns the configured provider.
-- `app/infrastructure/llm/providers/grok_provider.py`: current Grok implementation.
 
 Future providers such as Gemini, OpenAI, Claude, and Ollama should be added under `providers/` and wired in the factory without changing `ChatService`.

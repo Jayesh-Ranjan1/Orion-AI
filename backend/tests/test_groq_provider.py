@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 from app.core.errors import LLMConfigurationError, LLMProviderDiagnosticError, ProviderFailure
-from app.infrastructure.llm.providers.grok_provider import GrokProvider
 from app.infrastructure.llm.providers.groq_provider import GroqProvider
 
 
@@ -77,7 +76,7 @@ def test_groq_provider_generates_response(monkeypatch) -> None:
     assert fake_client.last_headers["Authorization"] == "Bearer test-key"
 
 
-@pytest.mark.parametrize("adapter", [GroqProvider, GrokProvider])
+@pytest.mark.parametrize("adapter", [GroqProvider])
 @pytest.mark.parametrize(("status_code", "payload", "failure"), [
     (401, {}, ProviderFailure.INVALID_CREDENTIALS),
     (403, {}, ProviderFailure.PERMISSION_DENIED),

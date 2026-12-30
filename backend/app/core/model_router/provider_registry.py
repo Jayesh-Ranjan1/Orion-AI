@@ -45,7 +45,7 @@ class ProviderCapabilityRegistry:
         required = set(capabilities)
         candidates: list[tuple[ProviderProfile, ModelProfile]] = []
         for profile in self.profiles():
-            if not profile.configured or profile.id in {"ollama", "huggingface"}:
+            if not profile.configured or profile.id == "ollama":
                 continue
             for model in profile.models:
                 if required.issubset(model.capabilities):
@@ -54,7 +54,7 @@ class ProviderCapabilityRegistry:
 
     def _models_for(self, provider_id: str, configured_model: str) -> list[ModelProfile]:
         """Return model profiles, preserving the user's configured model when possible."""
-        if provider_id in {"ollama", "huggingface"} and configured_model:
+        if provider_id == "ollama" and configured_model:
             return [ModelProfile(configured_model, configured_model, {Capability.TEXT_GENERATION}, 40, 40, 100)]
         known_models = PROVIDER_MODEL_PROFILES.get(provider_id, [])
         for model in known_models:

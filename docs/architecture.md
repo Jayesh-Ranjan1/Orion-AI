@@ -13,6 +13,10 @@ Visitor AUTO selects only approved installed Ollama models. Administrator AUTO
 uses the local index; MANUAL retains the saved provider configuration. Discovery
 is cached briefly and the selected local model is checked before generation.
 Runtime controls and provider configuration require an administrator session.
+The registered providers are Ollama, Gemini and Groq. Removed Grok selections
+from environment or saved runtime configuration resolve to local Ollama AUTO.
+This migration does not rewrite conversation history or historical reports.
+Hugging Face remains disabled experimental infrastructure.
 
 SQLite stores sessions, original turns and derived memory separately. Memory is
 off by default; it is extracted from explicit user statements and looked up

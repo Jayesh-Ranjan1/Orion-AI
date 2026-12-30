@@ -9,6 +9,21 @@ from app.interfaces.http.dependencies import get_provider_config_manager
 from app.main import create_app
 
 
+def test_retired_grok_selection_is_local_and_cannot_be_reactivated(monkeypatch, tmp_path):
+    path = tmp_path / "runtime.json"
+    saved = '{"selected_provider":"xai","execution_mode":"MANUAL","providers":{"grok":{"model":"legacy"}}}'
+    path.write_text(saved, encoding="utf-8")
+    monkeypatch.setenv("RUNTIME_PROVIDER_CONFIG_PATH", str(path))
+    with admin_client(create_app()) as client:
+        status = client.get("/provider/status").json()
+        assert status["current_provider"] == "Ollama"
+        assert status["execution_mode"] == "AUTOMATIC"
+        for route in ("/provider/test", "/provider/switch"):
+            assert client.post(route, json={"provider": "grok"}).status_code == 400
+        assert client.post("/chat", json={"message": "2+2"}).json()["response"] == "4"
+    assert path.read_text(encoding="utf-8") == saved
+
+
 def test_provider_switch_preserves_mode_unless_successfully_changed(tmp_path) -> None:
     """Switches keep the mode by default and reject failed updates without writing."""
     async def probe(provider):
@@ -30,7 +45,7 @@ def test_provider_switch_preserves_mode_unless_successfully_changed(tmp_path) ->
         saved = path.read_bytes()
 
         fail = True
-        request = {"provider": "grok", "api_key": "test-grok-key", "execution_mode": "AUTOMATIC"}
+        request = {"provider": "gemini", "api_key": "test-gemini-key", "execution_mode": "AUTOMATIC"}
         response = client.post("/provider/switch", json=request)
         assert response.status_code == 200
         assert response.json()["success"] is False
@@ -88,26 +103,6 @@ def test_provider_status_groq_with_key_is_untested(monkeypatch, tmp_path) -> Non
     assert body["api_key_masked"] == "test••••••••••••alue"
 
 
-def test_provider_status_grok_without_key(monkeypatch, tmp_path) -> None:
-    """Provider status should report unconfigured Grok without creating a provider."""
-    monkeypatch.setenv("LLM_PROVIDER", "grok")
-    monkeypatch.setenv("XAI_API_KEY", "")
-    monkeypatch.setenv("GROK_API_KEY", "")
-    monkeypatch.setenv("GROK_MODEL", "grok-test")
-    monkeypatch.setenv("RUNTIME_PROVIDER_CONFIG_PATH", str(tmp_path / "runtime_provider.json"))
-    client = admin_client(create_app())
-
-    response = client.get("/provider/status")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["current_provider"] == "Grok"
-    assert body["configured"] is False
-    assert body["connected"] is False
-    assert body["model"] == "grok-test"
-    assert body["status"] == "NOT_CONFIGURED"
-
-
 def test_provider_status_gemini_with_key_is_untested(monkeypatch, tmp_path) -> None:
     """Provider status should change when only LLM_PROVIDER and key variables change."""
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
@@ -140,7 +135,7 @@ def test_provider_config_endpoint_returns_safe_provider_summaries(monkeypatch, t
     body = response.json()
     assert body["active_provider"] == "Groq"
     assert body["execution_mode"] == "MANUAL"
-    assert {provider["provider"] for provider in body["providers"]} == {"Gemini", "Groq", "Grok", "Ollama", "Hugging Face"}
+    assert {provider["provider"] for provider in body["providers"]} == {"Gemini", "Groq", "Ollama"}
     assert {provider["execution_mode"] for provider in body["providers"]} == {"MANUAL"}
     assert "test-key-value" not in response.text
 

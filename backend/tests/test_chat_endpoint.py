@@ -10,9 +10,9 @@ from app.main import create_app
 
 def build_client_without_api_key(monkeypatch):
     """Build a test client with no provider API key configured."""
-    monkeypatch.setenv("LLM_PROVIDER", "grok")
-    monkeypatch.setenv("XAI_API_KEY", "")
-    monkeypatch.setenv("GROK_API_KEY", "")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     runtime_path = Path.cwd() / ".pytest-runtime" / f"provider-{uuid4()}.json"
     monkeypatch.setenv("RUNTIME_PROVIDER_CONFIG_PATH", str(runtime_path))
 
@@ -94,6 +94,14 @@ def test_chat_local_knowledge_stays_local_without_api_key(monkeypatch) -> None:
 def test_chat_general_uses_llm_path_and_returns_friendly_missing_key_error(monkeypatch) -> None:
     """General requests should expose a friendly provider failure through EOE metadata."""
     client = build_client_without_api_key(monkeypatch)
+    from app.core.errors import LLMConfigurationError
+    from app.infrastructure.llm.providers.groq_provider import GroqProvider
+
+    async def reject(self, message):
+        raise LLMConfigurationError("Provider API key is required.")
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-fixture-key")
+    monkeypatch.setattr(GroqProvider, "generate_response", reject)
 
     response = client.post("/chat", json={"message": "Explain recursion"})
 

@@ -1,4 +1,4 @@
-"""Exercise private Space transport and Orion's administrator boundary."""
+"""Exercise the dormant adapter and verify it cannot be selected at runtime."""
 
 import asyncio
 
@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.core.errors import LLMProviderDiagnosticError, ProviderFailure
-from app.infrastructure.llm.providers.huggingface_provider import SPACE_MODEL, SPACE_ORIGIN, HuggingFaceProvider
+from app.infrastructure.llm.providers.huggingface_provider import SPACE_ORIGIN, HuggingFaceProvider
 from app.main import create_app
 from conftest import admin_client
 from test_access import browser
@@ -19,11 +19,27 @@ def wire(monkeypatch, response):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(response), **kw))
 
 
-def test_manual_generation_and_no_token_exposure(monkeypatch, tmp_path):
+def test_legacy_selection_falls_back_to_local_auto(monkeypatch, tmp_path):
     path = tmp_path / "providers.json"
     monkeypatch.setenv("RUNTIME_PROVIDER_CONFIG_PATH", str(path))
     monkeypatch.setenv("HF_TOKEN", TOKEN)
     monkeypatch.setenv("HF_SPACE_API_NAME", "/predict")
+    path.write_text('{"selected_provider":"huggingface","execution_mode":"MANUAL"}', encoding="utf-8")
+    app = create_app()
+    config = {"provider": "huggingface", "execution_mode": "MANUAL"}
+    assert browser(app).post("/provider/switch", json=config).status_code == 403
+    admin = admin_client(app)
+    status = admin.get("/provider/status").json()
+    assert status["current_provider"] == "Ollama" and status["execution_mode"] == "AUTOMATIC"
+    for route in ("/provider/test", "/provider/switch"):
+        denied = admin.post(route, json=config)
+        assert denied.status_code == 400
+        assert TOKEN not in denied.text
+    assert admin.post("/chat", json={"message": "2+2"}).json()["response"] == "4"
+    assert "huggingface" in path.read_text()
+
+
+def test_dormant_adapter_transport(monkeypatch):
     calls = []
 
     def response(request):
@@ -36,24 +52,10 @@ def test_manual_generation_and_no_token_exposure(monkeypatch, tmp_path):
                               text='event: heartbeat\ndata: null\n\nevent: complete\ndata: ["Hello.", {"output_tokens": 2}]\n\n')
 
     wire(monkeypatch, response)
-    app = create_app()
-    visitor = browser(app)
-    config = {"provider": "huggingface", "execution_mode": "MANUAL"}
-    assert visitor.post("/provider/switch", json=config).status_code == 403
-    admin = admin_client(app)
-    assert admin.post("/provider/test", json={**config, "api_key": TOKEN}).status_code == 400
-    assert admin.post("/provider/test", json={**config, "base_url": "https://example.com"}).status_code == 400
-    assert admin.post("/provider/switch", json={**config, "execution_mode": "AUTOMATIC"}).status_code == 400
-    assert calls == []
-    activated = admin.post("/provider/switch", json=config)
-    assert activated.json()["success"]
-    assert TOKEN not in activated.text and TOKEN not in path.read_text()
-    assert admin.post("/chat", json={"message": "2+2"}).json()["response"] == "4"
-    report = admin.post("/chat", json={"message": "Explain gravity"}).json()["orion_insight"]
-    assert report["selected_model"] == SPACE_MODEL
-    assert report["actual_tokens"] == {"eval_count": 2}
-    assert report["inference_latency_ms"] is not None
-    assert calls == ["POST", "GET", "POST", "GET"]
+    adapter = HuggingFaceProvider(TOKEN, "/predict")
+    assert asyncio.run(adapter.generate_response("Hello")) == "Hello."
+    assert adapter.usage == {"eval_count": 2}
+    assert calls == ["POST", "GET"]
 
 
 @pytest.mark.parametrize(("status", "failure"), [(401, ProviderFailure.INVALID_CREDENTIALS),

@@ -10,12 +10,11 @@ deterministically and uses a local model for language tasks when needed.
   matrix operations. HRE combines local computations with language tasks.
 - Visitors use task-aware AUTO selection from approved, installed Ollama models.
   Administrators can configure model preferences and select providers manually.
-  Optional cloud adapters are Gemini, Groq and xAI Grok; they need separate credentials.
-- Experimental [private Hugging Face Space inference](docs/hugging-face-space.md)
-  is administrator-only in MANUAL mode. It requires a server-side token and an
-  explicit Gradio endpoint. Private Space access and endpoint metadata were
-  verified; live generation timed out and is not confirmed. Visitor AUTO and
-  stored memory stay local.
+  Optional cloud adapters are Gemini and Groq; they need separate credentials.
+  Previous Grok selections resolve to Ollama AUTO; historical reports are unchanged.
+- [Hosting and inference are separate](docs/hugging-face-space.md). A Space
+  can host software or an inference service, but it is not an Orion provider
+  selection. The experimental Hugging Face adapter is retained but disabled.
 - SQLite stores isolated browser sessions and conversation history. Opt-in memory
   retrieves bounded user-provided points for local AUTO only.
 - Mission Reports show the execution method, provider, model, timeline, cache and

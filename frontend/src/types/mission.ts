@@ -51,8 +51,19 @@ export type OrionInsight = {
   memory_status?: "HIT" | "MISS" | null;
   memory_items?: Array<{ id: number; kind: string; turn_id: number; conflict: boolean; updated_at: number }>;
   memory_recent_turns?: number[];
+  memory_hits?: number | null;
+  memory_retrieval_ms?: number | null;
+  memory_stored_points?: number | null;
+  memory_context_bytes?: number | null;
+  response_cache_hits?: number | null;
+  response_cache_misses?: number | null;
   web_sources?: Array<{ title: string; url: string }> | null;
   actual_tokens?: { prompt_eval_count?: number; eval_count?: number } | null;
+  context_optimization?: Array<{
+    classification: string; method: string; original_context_bytes: number; optimized_context_bytes: number;
+    original_input_estimated_tokens: number; optimized_input_estimated_tokens: number;
+    optimization_latency_ms: number; reserved_output_tokens: number; measured_input_tokens_saved: number | null;
+  }> | null;
   intent: string;
   handler: string;
   provider: string;

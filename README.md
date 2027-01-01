@@ -15,8 +15,16 @@ deterministically and uses a local model for language tasks when needed.
 - [Hosting and inference are separate](docs/hugging-face-space.md). A Space
   can host software or an inference service, but it is not an Orion provider
   selection. The experimental Hugging Face adapter is retained but disabled.
-- SQLite stores isolated browser sessions and conversation history. Opt-in memory
-  retrieves bounded user-provided points for local AUTO only.
+- SQLite automatically saves completed turns and their Mission Reports. Recents
+  supports reopening, renaming and deleting conversations within the same
+  authorized browser session. See [storage and migration](docs/storage.md).
+- **Save to Memory** reviews deterministic suggestions and optional local
+  Ollama suggestions. Only explicitly approved points enter the Memory Vault.
+  Deleting a conversation does not delete its approved vault points.
+- Local AUTO uses bounded, verbatim context selection for follow-ups and can
+  answer supported saved facts without inference. Cloud providers do not receive
+  saved vault context or prior transcript excerpts. See [context optimization](docs/context-optimization.md).
+  Saved values preserve case; conflicting exact values prompt for clarification.
 - Mission Reports show the execution method, provider, model, timeline, cache and
   memory activity, and measured timing and tokens when available.
 - Web Intelligence is deferred for release. The optional SearXNG implementation
@@ -57,8 +65,9 @@ Open **Decision Process** to see the actual execution path.
 [Release review and license notes](docs/release.md)
 
 Keep all services on loopback. This is a source project, not a hardened public
-deployment. SQLite history is not encrypted at rest. Memory can improve recall,
-but it adds context and does not guarantee token savings.
+deployment. SQLite history and backups are not encrypted at rest; do not enter
+credentials in chat. Context selection reduced input tokens in a small synthetic
+benchmark, not a general quality or savings guarantee.
 
 ## License
 

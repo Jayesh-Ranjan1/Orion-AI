@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.errors import LLMConfigurationError, LLMProviderDiagnosticError, ProviderFailure
+from app.core.context_optimization import model_budget
 from app.infrastructure.llm.provider import BaseLLMProvider
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
@@ -65,7 +66,7 @@ class OllamaProvider(BaseLLMProvider):
                     "model": model,
                     "messages": [{"role": "user", "content": message}],
                     "stream": False,
-                    "options": {"num_ctx": 2048, "num_predict": 256},
+                    "options": {"num_ctx": model_budget(model).window, "num_predict": model_budget(model).reply_tokens},
                 })
         except TimeoutError:
             raise LLMProviderDiagnosticError(ProviderFailure.TIMEOUT) from None

@@ -20,8 +20,9 @@ class _CacheEntry:
 class InMemoryCache:
     """TTL-based in-memory cache that can later be replaced by Redis."""
 
-    def __init__(self, ttl_seconds: int = 86400) -> None:
+    def __init__(self, ttl_seconds: int = 86400, max_entries: int = 128) -> None:
         self._ttl_seconds = ttl_seconds
+        self._max_entries = max_entries
         self._entries: dict[str, _CacheEntry] = {}
         self._hits = 0
         self._misses = 0
@@ -54,6 +55,11 @@ class InMemoryCache:
         """Store a successful LLM response under the normalized prompt key."""
         normalized_key = self.normalize_key(key)
         created_at = time()
+        self._entries.pop(normalized_key, None)
+        if len(self._entries) >= self._max_entries:
+            self._purge_expired()
+        if len(self._entries) >= self._max_entries:
+            self._entries.pop(next(iter(self._entries)))
         self._entries[normalized_key] = _CacheEntry(
             value=value,
             created_at=created_at,

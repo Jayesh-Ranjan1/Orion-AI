@@ -241,11 +241,25 @@ export default function MissionReportPanel({ insight, isOpen, onClose }: Mission
               {insight.retrieved_at && <DetailRow label="Retrieved" value={new Date(insight.retrieved_at).toLocaleString()} icon={Clock3} />}
               <DetailRow label="Answer confidence" value="Not measured" icon={Gauge} />
               {insight.memory_status && <DetailRow label="Memory" value={insight.memory_status} icon={BrainCircuit} />}
+              {insight.memory_retrieval_ms != null && <DetailRow label="Memory retrieval"
+                value={`${insight.memory_retrieval_ms} ms · ${insight.memory_hits} hits · ${insight.memory_stored_points} stored points · ${insight.memory_context_bytes} context bytes`} icon={BrainCircuit} />}
+              {insight.response_cache_hits != null && <DetailRow label="Response cache lookups"
+                value={`${insight.response_cache_hits} hits · ${insight.response_cache_misses} misses`} icon={Binary} />}
               {insight.memory_items?.map(item => <DetailRow key={item.id} label={`User ${item.kind}`}
                 value={`Turn #${item.turn_id} · ${new Date(item.updated_at).toLocaleString()}${item.conflict ? " · Conflict detected" : ""}`} icon={BrainCircuit} />)}
               {!!insight.memory_recent_turns?.length && <DetailRow label="Recent context"
                 value={insight.memory_recent_turns.map(turn => `Turn #${turn}`).join(", ")} icon={Clock3} />}
               {insight.actual_tokens && <DetailRow label="Measured tokens" value={`${insight.actual_tokens.prompt_eval_count ?? "Unknown"} in / ${insight.actual_tokens.eval_count ?? "Unknown"} out`} icon={Binary} />}
+              {insight.context_optimization?.map((context, index) => <div className="grid gap-2" key={index}>
+                <DetailRow label="Context selection"
+                  value={`${context.classification} · ${context.method} · ${context.optimization_latency_ms} ms`} icon={Layers3} />
+                <DetailRow label="Context size"
+                  value={`${context.original_context_bytes} → ${context.optimized_context_bytes} bytes · ${context.reserved_output_tokens} output tokens reserved`} icon={Binary} />
+                <DetailRow label="Estimated input tokens"
+                  value={`${context.original_input_estimated_tokens} → ${context.optimized_input_estimated_tokens}`} icon={Gauge} />
+                <DetailRow label="Measured input savings"
+                  value={context.measured_input_tokens_saved == null ? "No paired baseline" : `${context.measured_input_tokens_saved} tokens`} icon={Gauge} />
+              </div>)}
               {insight.web_sources?.filter(source => source.url.startsWith("https://")).map(source =>
                 <a key={source.url} className="break-all text-sm text-purple-200 underline"
                   href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>

@@ -1,6 +1,9 @@
 """Purpose: attach HTTP endpoints directly to the FastAPI app."""
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from time import perf_counter
+from uuid import uuid4
+from app.decision_engine.intent_detector import Intent, IntentDetector
 
 from app.application.ports.cache import CacheProvider
 from app.core.config import Settings, get_settings
@@ -256,6 +259,28 @@ def register_endpoints(app: FastAPI) -> None:
         if not request.message.strip() or len(request.message) > settings.chat_input_chars:
             raise HTTPException(422, "Message is empty or too long.")
         async with http.app.state.limits.admit():
+            owner = http.state.identity[0]
+            started = perf_counter()
+            fact = (http.app.state.sessions.memory.exact_fact(owner, request.message)
+                    if IntentDetector().detect(request.message).intent is Intent.GENERAL else None)
+            if fact is not None:
+                elapsed = round((perf_counter() - started) * 1000, 3)
+                ambiguous = fact.value is None
+                answer = ("Your saved memory contains conflicting values for that field. Which value should Orion use?"
+                          if ambiguous else fact.value)
+                response = ChatResponse(response=answer, orion_insight=OrionInsight(
+                    intent="Memory clarification" if ambiguous else "Saved fact", handler="MemoryStorage",
+                    provider="Local", used_llm=False, response_time_ms=round(elapsed),
+                    reason="Conflicting saved values." if ambiguous else "One exact user-saved fact matched the named field.",
+                    execution_method="CLARIFICATION" if ambiguous else "MEMORY",
+                    execution_id=f"ORION-{uuid4().hex}", response_source="Memory",
+                    memory_status="HIT", memory_hits=1, memory_retrieval_ms=elapsed, memory_stored_points=fact.stored_points,
+                    memory_context_bytes=0, memory_items=[{k: v for k, v in point.items() if k != "value"}
+                                                         for point in fact.points],
+                    actual_tokens={"prompt_eval_count": 0, "eval_count": 0},
+                ))
+                _persist_turn(http, request, response)
+                return response
             result = await decision_engine.answer(request.message)
 
         reply = result.response[:settings.chat_output_chars]
@@ -276,7 +301,7 @@ def register_endpoints(app: FastAPI) -> None:
                 provider_time_ms=sum(e["latency_ms"] for e in executions),
             ))
             _execution_details(response.orion_insight, result.insight, executions, visitor=True)
-            http.app.state.sessions.append(http.state.identity[0], request.message, response)
+            _persist_turn(http, request, response)
             return response
 
         response = ChatResponse(
@@ -340,18 +365,36 @@ def register_endpoints(app: FastAPI) -> None:
                 response.orion_insight.used_llm = any(e["status"] == "Generated" for e in executions)
                 response.orion_insight.fallback_used |= any(e["fallback"] for e in executions)
         _execution_details(response.orion_insight, result.insight, executions or manual)
-        http.app.state.sessions.append(http.state.identity[0], request.message, response)
+        _persist_turn(http, request, response)
         return response
+
+
+def _persist_turn(http: Request, request: ChatRequest, response: ChatResponse) -> None:
+    owner = http.state.identity[0]
+    if not http.app.state.sessions.conversation.append(owner, request.conversation_id, request.message, response):
+        raise HTTPException(409, "The conversation was deleted or the session expired.")
+    http.app.state.drafts.discard(owner, request.conversation_id)
 
 
 def _execution_details(report, insight, stages, *, visitor=False) -> None:
     """Attach measured execution details without exposing private trace data."""
     stages = stages or []
+    report.context_optimization = [stage["context_optimization"] for stage in stages
+                                   if "context_optimization" in stage] or None
     memory = [s for s in stages if "memory_status" in s]
     if memory:
         report.memory_status = "HIT" if any(s["memory_status"] == "HIT" for s in memory) else "MISS"
         report.memory_items = list({item["id"]: item for s in memory for item in s["memory_items"]}.values())
         report.memory_recent_turns = sorted({turn for s in memory for turn in s["memory_recent_turns"]})
+        report.memory_hits = sum(s["memory_status"] == "HIT" for s in memory)
+        report.memory_retrieval_ms = round(sum(s["memory_retrieval_ms"] for s in memory), 3)
+        report.memory_stored_points = memory[-1]["memory_stored_points"]
+        report.memory_context_bytes = sum(s["memory_context_bytes"] for s in memory)
+    looked_up = [s for s in stages if s.get("cache_status") in {"Hit", "Miss"}]
+    if looked_up:
+        report.response_cache_hits = sum(s["cache_status"] == "Hit" for s in looked_up)
+        report.response_cache_misses = sum(s["cache_status"] == "Miss" for s in looked_up)
+        report.cache_lookup_time_ms = sum(s["cache_lookup_ms"] for s in looked_up)
     report.execution_id = insight.execution_id
     report.execution_timeline = [
         {**event, "description": "See execution status."} if visitor else event
@@ -367,7 +410,9 @@ def _execution_details(report, insight, stages, *, visitor=False) -> None:
         report.response_source = "WEB_SEARCH"
     report.execution_method = (
         "CACHE" if report.cache_status == "Hit" and not report.used_llm else
-        "WEB_SEARCH" if insight.web_sources else "LLM" if report.used_llm else "CRE" if report.cre_used else "LOCAL"
+        "WEB_SEARCH" if insight.web_sources else "LLM" if report.used_llm else
+        "CLARIFICATION" if any(s["status"] == "Clarification" for s in stages) else
+        "CRE" if report.cre_used else "LOCAL"
     )
     generated = [s for s in stages if s["status"] == "Generated"]
     if generated and all("inference_ms" in stage for stage in generated):

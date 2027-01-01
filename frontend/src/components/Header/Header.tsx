@@ -1,4 +1,4 @@
-import { Menu, UserRound } from "lucide-react";
+import { Menu, Plus, Save, UserRound } from "lucide-react";
 
 import OmLogo from "../OmLogo/OmLogo";
 import ProviderSelector from "../ProviderSelector/ProviderSelector";
@@ -12,9 +12,13 @@ type HeaderProps = {
   selectedProvider: ProviderState;
   onOpenDrawer: () => void;
   onSelectProvider: (provider: ProviderState) => void;
+  onSave: () => void;
+  onNew: () => void;
+  canSave: boolean;
+  busy: boolean;
 };
 
-export default function Header({ admin, onAccount, providerState, selectedProvider, onOpenDrawer, onSelectProvider }: HeaderProps) {
+export default function Header({ admin, onAccount, providerState, selectedProvider, onOpenDrawer, onSelectProvider, onSave, onNew, canSave, busy }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#080914]/58 px-4 py-3 backdrop-blur-2xl sm:px-6">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
@@ -43,7 +47,15 @@ export default function Header({ admin, onAccount, providerState, selectedProvid
           </div>
           <div className="hidden md:block">
             <StatusBadge providerState={providerState} />
-          </div></> : <span className="text-xs text-zinc-300">Automatic · Local</span>}
+          </div></> : <span className="hidden text-xs text-zinc-300 sm:inline">Automatic · Local</span>}
+          <button type="button" aria-label="New conversation" title="New conversation" onClick={onNew} disabled={busy}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 disabled:opacity-40">
+            <Plus className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Save to Memory" title="Save to Memory" onClick={onSave} disabled={!canSave || busy}
+            className="flex h-10 shrink-0 items-center gap-2 rounded-lg border border-[#F5C46A]/35 px-3 text-sm text-[#F5C46A] disabled:opacity-40">
+            <Save className="h-4 w-4" aria-hidden="true" /><span className="hidden lg:inline">Save to Memory</span>
+          </button>
           <button
             type="button"
             className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-white/10 bg-white/[0.055] text-zinc-100 shadow-lg transition hover:border-white/20 focus:outline-none focus:ring-2 focus:ring-[#F5C46A]/50"

@@ -9,6 +9,15 @@ from test_access import browser
 from conftest import PASSWORD
 
 
+def save_points(client):
+    draft = {"conversation_id": "default"}
+    review = client.post("/history/review", json=draft)
+    review.raise_for_status()
+    data = review.json()
+    client.post("/history/save", json={**draft, "revision": data["revision"],
+                "selected": {p["id"]: p["value"] for p in data["points"]}}).raise_for_status()
+
+
 def test_extract_categories_and_skip_secrets():
     points = extract("Fact: Location = Tokyo\nRequirement: Keep it local\nDecision: Color = amber\n"
                      "I prefer SQLite\nCompleted: Build\nPending: Packaging\nFact: password = example")
@@ -38,15 +47,17 @@ def test_memory_followup_conflict_isolation_and_deletion(monkeypatch):
         return client.post("/chat", json={"message": message}).json()["orion_insight"]
 
     ask(a, "Decision: Launch color = amber")
-    ask(a, "Decision: launch  color = AMBER.")
+    ask(a, "Decision: Launch color = amber")
     ask(a, "Decision: Launch color = blue")
+    save_points(a)
     question = "What launch color did we choose?"
     report = ask(a, question)
     assert report["memory_status"] == "HIT"
-    assert report["actual_tokens"]["eval_count"] == 4
-    assert len(report["memory_items"]) == 2
-    assert all(item["conflict"] and item["source"] == "user" for item in report["memory_items"])
-    assert "amber" in prompts[-1].lower() and "blue" in prompts[-1]
+    assert report["memory_hits"] == 1 and report["memory_stored_points"] == 2
+    assert report["memory_context_bytes"] == 0 and report["memory_retrieval_ms"] >= 0
+    assert report["response_cache_hits"] is None
+    assert report["actual_tokens"]["eval_count"] == 0
+    assert report["execution_method"] == "CLARIFICATION"
     assert "model output" not in prompts[-1]
 
     b.put("/memory", json={"enabled": True}).raise_for_status()
@@ -66,11 +77,16 @@ def test_memory_followup_conflict_isolation_and_deletion(monkeypatch):
     assert len(a.get("/history").json()) == 7
 
 
-def test_management_survives_restart_and_is_session_scoped():
+def test_management_survives_restart_and_is_session_scoped(monkeypatch):
+    async def offline(self):
+        return {}
+
+    monkeypatch.setattr(OllamaProvider, "inventory", offline)
     app = create_app()
     a = browser(app)
     a.put("/memory", json={"enabled": True}).raise_for_status()
     a.post("/chat", json={"message": "Technical note: Runtime = SQLite"}).raise_for_status()
+    save_points(a)
     items = a.get("/memory/items").json()
     assert len(items) == 1 and items[0]["kind"] == "technical"
     point = items[0]["id"]
@@ -86,9 +102,10 @@ def test_management_survives_restart_and_is_session_scoped():
     assert b.get("/memory/items").json()[0]["value"] == "Runtime = Python"
     b.delete(path).raise_for_status()
     assert b.get("/memory/items").json() == []
-    assert restarted.state.sessions.retrieve_memory(
+    context = restarted.state.sessions.retrieve_memory(
         restarted.state.sessions.lookup(b.cookies.get("orion_session"))[0], "What runtime?"
-    )[1:] == ([], [])
+    )
+    assert (context.points, context.recent, context.stored_points) == ([], [], 0)
     b.post("/auth/login", json={"password": PASSWORD}).raise_for_status()
     assert not b.get("/memory").json()["enabled"]
     assert b.get("/memory/items").json() == []
@@ -112,11 +129,12 @@ def test_context_budget(monkeypatch):
     client.put("/memory", json={"enabled": True}).raise_for_status()
     notes = "\n".join(f"Fact: orchard {i} " + ("plum " * 40).strip() for i in range(4))
     client.post("/chat", json={"message": notes}).raise_for_status()
-    query = "What orchard notes are saved?"
+    save_points(client)
+    query = "Recall orchard plum notes."
     report = client.post("/chat", json={"message": query}).json()["orion_insight"]
     assert report["memory_status"] == "HIT"
     assert 0 < len(report["memory_items"]) < 4
     assert len(prompts[-1].split("\n", 4)[-1].encode()) <= 600
-    long = "orchard " + "word " * 220
+    long = "Recall orchard plum " + "word " * 220
     client.post("/chat", json={"message": long}).raise_for_status()
     assert prompts[-1] == long.strip() or prompts[-1] == long

@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Activity, Code2, Info, LayoutDashboard, ScrollText, Settings, SlidersHorizontal, X } from "lucide-react";
+import { Activity, Code2, Info, LayoutDashboard, Pencil, ScrollText, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
 
 import OmLogo from "../OmLogo/OmLogo";
 import type { AppPage, CacheStatsResponse, ProviderState, SystemHealth } from "../../types/mission";
 import { providerLabel } from "../../utils/provider";
+import type { ConversationSummary } from "../../services/api";
 
 const drawerItems: Array<{ id: AppPage; label: string; caption: string; icon: typeof ScrollText }> = [
   { id: "mission-control", label: "Mission Control", caption: "Launch and observe", icon: LayoutDashboard },
@@ -25,6 +26,14 @@ type NavigationDrawerProps = {
   onToggleDeveloperMode: () => void;
   onClose: () => void;
   onNavigate: (page: AppPage) => void;
+  recents: ConversationSummary[];
+  olderAvailable: boolean;
+  selectedConversation: string;
+  conversationBusy: boolean;
+  onOpenConversation: (id: string) => void;
+  onMoreConversations: () => void;
+  onRenameConversation: (id: string, title: string) => void;
+  onDeleteConversation: (id: string) => void;
 };
 
 export default function NavigationDrawer({
@@ -38,6 +47,8 @@ export default function NavigationDrawer({
   onToggleDeveloperMode,
   onClose,
   onNavigate,
+  recents, olderAvailable, selectedConversation, conversationBusy,
+  onOpenConversation, onMoreConversations, onRenameConversation, onDeleteConversation,
 }: NavigationDrawerProps) {
   return (
     <AnimatePresence>
@@ -61,7 +72,7 @@ export default function NavigationDrawer({
             role="dialog"
             aria-label="Orion navigation drawer"
           >
-            <div className="flex h-full flex-col p-4">
+            <div className="mission-scroll flex h-full max-h-[88vh] flex-col overflow-y-auto p-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-[#F5C46A]/24 bg-[#F5C46A]/8 shadow-[0_0_40px_rgba(245,196,106,0.14)]">
@@ -99,6 +110,30 @@ export default function NavigationDrawer({
                   );
                 })}
               </nav>
+
+              <details open className="mt-4 shrink-0 border-t border-white/10 pt-3">
+                <summary className="cursor-pointer text-sm font-semibold text-zinc-200">Recents</summary>
+                {!recents.length && <p className="mt-2 text-xs text-zinc-400">No conversations yet.</p>}
+                <ul className="mt-2 space-y-1">
+                  {recents.map(item => <li key={item.id} className="flex items-center gap-1">
+                    <button type="button" disabled={conversationBusy} aria-current={selectedConversation === item.id}
+                      className="min-w-0 flex-1 truncate rounded px-2 py-2 text-left text-sm hover:bg-white/10 aria-[current=true]:text-[#F5C46A]"
+                      onClick={() => onOpenConversation(item.id)} title={item.title}>{item.title}</button>
+                    <button type="button" disabled={conversationBusy} className="p-2" aria-label={`Rename ${item.title}`}
+                      onClick={() => {
+                        const title = window.prompt("Conversation title", item.title)?.trim();
+                        if (title && title !== item.title) onRenameConversation(item.id, title);
+                      }}><Pencil className="h-4 w-4" aria-hidden="true" /></button>
+                    <button type="button" disabled={conversationBusy} className="p-2" aria-label={`Delete ${item.title}`}
+                      onClick={() => {
+                        if (window.confirm("Delete this conversation and its reports? Approved Memory Vault points will remain."))
+                          onDeleteConversation(item.id);
+                      }}><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
+                  </li>)}
+                </ul>
+                {olderAvailable && <button type="button" disabled={conversationBusy} className="mt-2 text-xs underline"
+                  onClick={onMoreConversations}>Older conversations</button>}
+              </details>
 
               {admin && <div className="mt-auto space-y-3 pt-5">
                 <button

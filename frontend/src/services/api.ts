@@ -46,8 +46,25 @@ export async function authenticate(password?: string) {
   await apiClient.post(password === undefined ? "/auth/logout" : "/auth/login", password === undefined ? {} : { password });
 }
 
-export async function readHistory(): Promise<import("../types/mission").MissionMessage[]> {
-  const { data } = await apiClient.get<(ChatResponse & { id: number; createdAt: number; prompt: string })[]>("/history");
+export type ConversationSummary = { id: string; title: string; created_at: number; updated_at: number };
+
+export async function readConversations(cursor?: ConversationSummary): Promise<ConversationSummary[]> {
+  return (await apiClient.get("/history/conversations", {
+    params: cursor ? { before: cursor.updated_at, before_id: cursor.id } : undefined,
+  })).data;
+}
+
+export async function renameConversation(id: string, title: string) {
+  await apiClient.put(`/history/conversations/${id}`, { title });
+}
+
+export async function deleteConversation(id: string) {
+  await apiClient.delete(`/history/conversations/${id}`);
+}
+
+export async function readHistory(conversation?: string): Promise<import("../types/mission").MissionMessage[]> {
+  const path = conversation ? `/history/conversations/${conversation}` : "/history";
+  const { data } = await apiClient.get<(ChatResponse & { id: number; createdAt: number; prompt: string })[]>(path);
   return data.flatMap(turn => [
     { id: turn.id + "-u", role: "user" as const, createdAt: turn.createdAt, content: turn.prompt },
     { id: turn.id + "-o", role: "orion" as const, createdAt: turn.createdAt, content: turn.response, insight: turn.orion_insight },
@@ -58,8 +75,25 @@ type ErrorPayload = {
   detail?: string;
 };
 
-export async function sendMission(message: string, local = false): Promise<ChatResponse> {
-  const response = await apiClient.post<ChatResponse>("/chat", { message }, local ? { timeout: 130000 } : undefined);
+export type DraftReview = {
+  revision: string; turn_count: number;
+  points: { id: number; kind: string; value: string; turn: number; source: "rules" | "local_selection" }[];
+  extraction: {
+    method: "RULES" | "OLLAMA"; status: "FOUND" | "NO_POINTS" | "UNAVAILABLE"; latency_ms: number;
+    model: string | null; tokens: { prompt_eval_count?: number; eval_count?: number } | null;
+  };
+};
+
+export async function reviewConversation(conversation_id: string, use_local = false): Promise<DraftReview> {
+  return (await apiClient.post("/history/review", { conversation_id, use_local }, { timeout: 130000 })).data;
+}
+
+export async function saveToMemory(conversation_id: string, revision: string, selected: Record<number, string>) {
+  await apiClient.post("/history/save", { conversation_id, revision, selected });
+}
+
+export async function sendMission(message: string, local = false, conversation_id = "default"): Promise<ChatResponse> {
+  const response = await apiClient.post<ChatResponse>("/chat", { message, conversation_id }, local ? { timeout: 130000 } : undefined);
 
   return response.data;
 }

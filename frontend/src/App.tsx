@@ -1,7 +1,7 @@
 // Purpose: render the Orion AI Operating System frontend shell.
 
 import { AnimatePresence, motion } from "framer-motion";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import SpaceBackground from "./components/Background/SpaceBackground";
 import Header from "./components/Header/Header";
@@ -12,6 +12,13 @@ import {
   clearCache,
   authenticate,
   readHistory,
+  readConversations,
+  renameConversation,
+  deleteConversation,
+  type ConversationSummary,
+  reviewConversation,
+  saveToMemory,
+  type DraftReview,
   readMemory,
   readMemoryPoints,
   changeMemoryPoint,
@@ -143,12 +150,12 @@ function ConversationMemory() {
       setBusy(false);
     }
   }
-  return <section aria-label="Conversation memory" className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-1 text-xs text-zinc-200">
+  return <section aria-label="Memory Vault" className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-1 text-xs text-zinc-200">
     {config && <>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={config.enabled} disabled={busy}
           onChange={e => void save(e.target.checked, config.days)} />
-        Conversation memory
+        Memory Vault
       </label>
       {config.enabled && <>
         <button type="button" disabled={busy} className="underline"
@@ -195,6 +202,17 @@ export default function App() {
   const [activePage, setActivePage] = useState<AppPage>("mission-control");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [messages, setMessages] = useState<MissionMessage[]>([]);
+  const [history, setHistory] = useState<MissionMessage[]>([]);
+  const [recents, setRecents] = useState<ConversationSummary[]>([]);
+  const [olderAvailable, setOlderAvailable] = useState(false);
+  const [conversationBusy, setConversationBusy] = useState(false);
+  const [conversation, setConversation] = useState(() => crypto.randomUUID().replace(/-/g, ""));
+  const [vaultRevision, setVaultRevision] = useState(0);
+  const [review, setReview] = useState<DraftReview>();
+  const [approved, setApproved] = useState<Record<number, string>>({});
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const reviewDialog = useRef<HTMLDialogElement>(null);
   const [prompt, setPrompt] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [relayStep, setRelayStep] = useState(0);
@@ -215,8 +233,8 @@ export default function App() {
     async function bootstrap() {
       try {
         const currentRole = await sessionRole();
-        const turns = await readHistory();
-        if (live) { setMessages(turns); setRole(currentRole); }
+        const latest = await readConversations();
+        if (live) { setRecents(latest); setOlderAvailable(latest.length === 50); setRole(currentRole); }
       } catch {
         if (live) setLoginError("Cannot connect to Orion. Check the backend and reload.");
       }
@@ -224,6 +242,78 @@ export default function App() {
     void bootstrap();
     return () => { live = false; };
   }, []);
+
+  async function refreshRecents(cursor?: ConversationSummary) {
+    const data = await readConversations(cursor);
+    setRecents(current => cursor ? [...current, ...data.filter(row => !current.some(c => c.id === row.id))] : data);
+    setOlderAvailable(data.length === 50);
+  }
+
+  async function changeConversation(action: () => Promise<void>) {
+    setConversationBusy(true);
+    setSaveError("");
+    try { await action(); }
+    catch { setSaveError("Could not update conversations. Please retry."); }
+    finally { setConversationBusy(false); }
+  }
+
+  function openConversation(id: string) {
+    void changeConversation(async () => {
+      const turns = await readHistory(id);
+      setConversation(id);
+      setMessages(turns);
+      setSelectedInsight(undefined);
+      setPrompt("");
+      setActivePage("mission-control");
+      setDrawerOpen(false);
+    });
+  }
+
+  useEffect(() => {
+    if (review && !reviewDialog.current?.open) reviewDialog.current?.showModal();
+  }, [review]);
+
+  async function openSave() {
+    setSaveBusy(true);
+    setSaveError("");
+    try {
+      setApproved({});
+      setReview(await reviewConversation(conversation));
+    } catch { setSaveError("No saved turns are available for memory review."); }
+    finally { setSaveBusy(false); }
+  }
+
+  async function confirmSave() {
+    if (!review) return;
+    setSaveBusy(true);
+    setSaveError("");
+    try {
+      await saveToMemory(conversation, review.revision, approved);
+      setVaultRevision(value => value + 1);
+      setReview(undefined);
+    } catch { setSaveError("Could not save these points. Reopen the review and retry."); }
+    finally { setSaveBusy(false); }
+  }
+
+  async function tryLocalExtraction() {
+    setSaveBusy(true);
+    setSaveError("");
+    try {
+      setReview(await reviewConversation(conversation, true));
+    } catch {
+      setSaveError("Local extraction could not finish. Any existing suggestions are still available.");
+    } finally { setSaveBusy(false); }
+  }
+
+  function newConversation() {
+    setConversation(crypto.randomUUID().replace(/-/g, ""));
+    setMessages([]);
+    setPrompt("");
+    setSaveError("");
+    setSelectedInsight(undefined);
+    setActivePage("mission-control");
+    setDrawerOpen(false);
+  }
 
   async function accountAction() {
     if (!admin && !loginOpen) { setLoginError(""); setLoginOpen(true); return; }
@@ -293,12 +383,13 @@ export default function App() {
   function handleNavigate(page: AppPage) {
     setActivePage(page);
     setDrawerOpen(false);
+    if (page === "mission-logs") void readHistory().then(setHistory).catch(() => setSaveError("Could not load Mission Logs."));
   }
 
   async function launchMission() {
     const trimmedPrompt = prompt.trim();
 
-    if (!role || !trimmedPrompt || isLoading) {
+    if (!role || !trimmedPrompt || isLoading || conversationBusy) {
       return;
     }
 
@@ -319,7 +410,8 @@ export default function App() {
       const activeProvider = providerStatus?.current_provider.toLowerCase();
       const extendedTimeout = !admin || providerConfig?.execution_mode === "AUTOMATIC"
         || activeProvider === "ollama";
-      const [result] = await Promise.all([sendMission(trimmedPrompt, extendedTimeout), sleep(1100)]);
+      const [result] = await Promise.all([sendMission(trimmedPrompt, extendedTimeout, conversation), sleep(1100)]);
+      void refreshRecents().catch(() => setSaveError("Could not refresh Recents."));
       if (result.orion_insight.used_llm) {
         setProviderState(providerStateFromName(result.orion_insight.provider, true));
       }
@@ -398,7 +490,9 @@ export default function App() {
           />
         );
       case "mission-logs":
-        return <MissionLogsPage messages={messages} onOpenMission={() => setActivePage("mission-control")} />;
+        return <MissionLogsPage messages={history} onOpenMission={(id) => {
+          setSelectedInsight(history.find(message => message.id === id)?.insight);
+        }} />;
       case "mission-status":
         return <MissionStatusPage providerState={providerState} health={health} cacheStats={cacheStats} />;
       case "control-center":
@@ -428,6 +522,19 @@ export default function App() {
     <main className="flex h-dvh flex-col overflow-hidden text-zinc-100">
       <SpaceBackground />
       <NavigationDrawer
+        recents={recents} olderAvailable={olderAvailable} selectedConversation={conversation}
+        conversationBusy={conversationBusy || isLoading || saveBusy}
+        onOpenConversation={openConversation}
+        onMoreConversations={() => void changeConversation(() => refreshRecents(recents[recents.length - 1]))}
+        onRenameConversation={(id, title) => void changeConversation(async () => {
+          await renameConversation(id, title);
+          await refreshRecents();
+        })}
+        onDeleteConversation={(id) => void changeConversation(async () => {
+          await deleteConversation(id);
+          if (conversation === id) newConversation();
+          await refreshRecents();
+        })}
         admin={admin}
         isOpen={drawerOpen}
         activePage={activePage}
@@ -441,12 +548,65 @@ export default function App() {
       />
       <MissionReportPanel insight={selectedInsight} isOpen={Boolean(selectedInsight)} onClose={() => setSelectedInsight(undefined)} />
       <Header
+        onSave={() => void openSave()} onNew={newConversation}
+        canSave={activePage === "mission-control" && messages.some(message => message.role === "orion" && !message.error)}
+        busy={isLoading || saveBusy || conversationBusy}
         admin={admin} onAccount={() => void accountAction()}
         providerState={providerState}
         selectedProvider={selectedProvider}
         onOpenDrawer={() => setDrawerOpen(true)}
         onSelectProvider={(provider) => setSettings((currentSettings) => ({ ...currentSettings, defaultProvider: provider }))}
       />
+      {saveError && !review && <p role="alert" className="px-4 py-1 text-sm text-red-200">{saveError}</p>}
+      {review && <dialog ref={reviewDialog} onClose={() => setReview(undefined)}
+        className="m-auto max-h-[85dvh] w-[min(34rem,calc(100%-2rem))] overflow-y-auto rounded-lg border border-purple-400/30 bg-zinc-950 p-4 text-zinc-100 backdrop:bg-black/70"
+        aria-labelledby="save-conversation-title">
+        <form onSubmit={e => { e.preventDefault(); void confirmSave(); }} className="space-y-3">
+          <h2 id="save-conversation-title" className="text-lg font-semibold">Save to Memory</h2>
+          <p className="text-sm text-zinc-300">History is already saved. Review points from the latest {review.turn_count} turns and select what to keep in the Memory Vault.</p>
+          <p className="text-xs text-zinc-400">
+            {review.extraction.method === "RULES" ? "Deterministic rules" : review.extraction.model ?? "Local Ollama"}
+            {" · "}{review.extraction.latency_ms} ms{" · "}
+            {review.extraction.tokens
+              ? `${review.extraction.tokens.prompt_eval_count ?? "Unknown"} in / ${review.extraction.tokens.eval_count ?? "Unknown"} out`
+              : "Token counts not reported"}
+          </p>
+          {!review.points.length && <div className="space-y-2 text-sm text-zinc-300" role="status">
+            <p>{review.extraction.status === "UNAVAILABLE"
+              ? "Local extraction was unavailable. No memory points will be saved."
+              : "No useful memory points found. The transcript is still available in Recents."}</p>
+          </div>}
+          {review.extraction.method === "RULES" && <button type="button" disabled={saveBusy}
+              className="underline disabled:opacity-50" onClick={() => void tryLocalExtraction()}>
+              {saveBusy ? "Checking local model..." : "Find more points with Ollama"}
+            </button>}
+          {review.points.map(point => <div key={point.id} className="space-y-1 border-t border-white/10 pt-2">
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={point.id in approved} disabled={saveBusy} onChange={e => {
+                const checked = e.target.checked;
+                setApproved(current => {
+                  const next = { ...current };
+                  if (checked) next[point.id] = point.value;
+                  else delete next[point.id];
+                  return next;
+                });
+              }} />
+              <span className="break-words">{point.kind} · Turn {point.turn + 1}: {point.value}
+                {point.source === "local_selection" && <span className="block text-xs text-zinc-400">Selected by local model</span>}
+              </span>
+            </label>
+            {point.id in approved && <input aria-label={`Edit memory point ${point.id + 1}`} value={approved[point.id]}
+              onChange={e => setApproved({ ...approved, [point.id]: e.target.value })} required minLength={2}
+              maxLength={240} className="w-full rounded border border-white/20 bg-zinc-900 p-2 text-sm" />}
+          </div>)}
+          {saveError && <p role="alert" className="text-sm text-red-200">{saveError}</p>}
+          <div className="flex justify-end gap-4">
+            <button type="button" onClick={() => setReview(undefined)} disabled={saveBusy}>Cancel</button>
+            <button type="submit" disabled={saveBusy || !Object.keys(approved).length}
+              className="rounded border border-[#F5C46A]/40 px-3 py-2 disabled:opacity-40">Save selected</button>
+          </div>
+        </form>
+      </dialog>}
       {loginOpen && <form aria-label="Administrator sign in" className="absolute right-3 top-16 z-40 grid w-72 gap-3 rounded-lg border border-white/10 bg-zinc-950 p-4" onSubmit={e => { e.preventDefault(); void accountAction(); }}>
         <label className="grid gap-2 text-sm">Administrator password
           <input autoFocus type="password" autoComplete="current-password" maxLength={512} required value={password}
@@ -456,7 +616,7 @@ export default function App() {
           <button disabled={authBusy} type="submit">Sign in</button></div>
       </form>}
       {loginError && <p role="alert" className="relative z-30 text-center text-sm text-red-200">{loginError}</p>}
-      {activePage === "mission-control" && role && <ConversationMemory key={role} />}
+      {activePage === "mission-control" && role && <ConversationMemory key={`${role}-${vaultRevision}`} />}
       <div className={`relative z-10 min-h-0 flex-1 px-3 pb-3 pt-3 sm:px-6 sm:pb-5 sm:pt-4 ${activePage === "mission-control" ? "overflow-hidden" : "overflow-y-auto"}`}>
         <AnimatePresence mode="wait">
           <motion.div

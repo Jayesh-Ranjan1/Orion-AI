@@ -24,6 +24,15 @@ through a session-scoped term index. Only local AUTO receives bounded evidence.
 Session rotation revokes access to prior role data. The in-memory LLM cache uses
 scoped keys; memory-enabled execution does not populate the shared cache.
 See [memory](memory.md) for retention and deletion behavior.
+See [storage](storage.md) for the logical layers, schema and recovery procedures.
+See [context optimization](context-optimization.md) for local prompt selection,
+model budgets, cache policy, and benchmark results.
+
+Conversation records group turns and Mission Reports by ID. History is saved
+automatically; Memory Vault writes require a separate reviewed action.
+The indexed vault ranks exact fields, normalized terms and recency, and
+constrains explicit project references. Deleted conversations retain no
+transcript payload; approved memory is managed separately.
 
 Mission Reports expose measured execution metadata where available, with
 sanitized visitor timelines. Web Intelligence is deferred: the experimental

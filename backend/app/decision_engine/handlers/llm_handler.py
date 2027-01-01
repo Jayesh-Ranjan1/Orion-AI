@@ -7,6 +7,7 @@ from time import perf_counter
 
 from app.application.ports.cache import CacheProvider
 from app.application.services.chat_service import ChatService
+from app.core.memory import sensitive_text
 
 
 class LLMHandler:
@@ -36,27 +37,27 @@ class LLMHandler:
         """Return the active provider display name without creating a provider client."""
         return self._provider_name(None)
 
-    async def handle(self, message: str, provider: str | None = None) -> str:
+    async def handle(self, message: str, provider: str | None = None, *, use_cache: bool = True) -> str:
         """Return cached LLM output when available, otherwise call a provider."""
         self._reset_execution_metadata(provider)
         active_provider = self._provider_name(provider)
-        scope = self._cache_scope(provider) if self._cache_scope else active_provider
-        prompt = self._cache_provider.normalize_key(message)
-        # Serialize fields separately and make the storage key opaque.
-        cache_key = sha256(json.dumps([scope, prompt]).encode()).hexdigest()
+        cache_key = None
+        if use_cache and not sensitive_text(message):
+            scope = self._cache_scope(provider) if self._cache_scope else active_provider
+            prompt = self._cache_provider.normalize_key(message)
+            # Serialize fields separately and make the storage key opaque.
+            cache_key = sha256(json.dumps([scope, prompt]).encode()).hexdigest()
 
-        lookup_start = perf_counter()
-        cached_response = await self._cache_provider.get(cache_key)
-        self.last_cache_lookup_time_ms = self._elapsed_ms(lookup_start)
-
-        if cached_response is not None:
-            self.last_cache_status = "Hit"
-            self.last_provider = "Cache"
-            self.last_response_source = "Cache"
-            self.last_used_llm = False
-            return cached_response
-
-        self.last_cache_status = "Miss"
+            lookup_start = perf_counter()
+            cached_response = await self._cache_provider.get(cache_key)
+            self.last_cache_lookup_time_ms = self._elapsed_ms(lookup_start)
+            if cached_response is not None:
+                self.last_cache_status = "Hit"
+                self.last_provider = "Cache"
+                self.last_response_source = "Cache"
+                self.last_used_llm = False
+                return cached_response
+            self.last_cache_status = "Miss"
         self.last_provider = active_provider
         self.last_response_source = active_provider
         self.last_used_llm = True
@@ -75,7 +76,7 @@ class LLMHandler:
         if self._provider_success_callback is not None:
             self._provider_success_callback(provider, self.last_provider_time_ms)
 
-        if response.strip():
+        if cache_key is not None and response.strip() and not sensitive_text(response):
             await self._cache_provider.set(cache_key, response)
             self._cache_provider.record_llm_call(self.last_provider_time_ms)
 

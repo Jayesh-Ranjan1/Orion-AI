@@ -124,6 +124,7 @@ class ChatRequest(BaseModel):
 
     model_config = {"extra": "forbid"}
     message: str = Field(min_length=1, max_length=16000, description="User message sent to Orion AI.")
+    conversation_id: str = Field(default="default", pattern=r"^(default|[a-f0-9]{32})$")
 
 
 class OrionInsight(BaseModel):
@@ -135,12 +136,19 @@ class OrionInsight(BaseModel):
     routing_latency_ms: float | None = None
     web_sources: list[dict[str, str]] | None = None
     actual_tokens: dict[str, int] | None = None
+    context_optimization: list[dict[str, Any]] | None = None
     retrieval_latency_ms: float | None = None
     retrieved_at: str | None = None
     inference_latency_ms: int | None = None
     memory_status: str | None = None
     memory_items: list[dict[str, Any]] | None = None
     memory_recent_turns: list[int] | None = None
+    memory_hits: int | None = None
+    memory_retrieval_ms: float | None = None
+    memory_stored_points: int | None = None
+    memory_context_bytes: int | None = None
+    response_cache_hits: int | None = None
+    response_cache_misses: int | None = None
     handler: str = Field(description="Handler selected by the Decision Engine.")
     provider: str = Field(description="Provider used for the response.")
     used_llm: bool = Field(description="Whether the request called an LLM.")

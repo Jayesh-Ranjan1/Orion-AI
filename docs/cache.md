@@ -2,15 +2,18 @@
 
 Purpose: document Orion's LLM response cache strategy.
 
-Sprint 7 adds an in-memory cache for successful LLM responses only. Greeting, Calculator, and Local Knowledge responses bypass cache entirely.
+The in-memory response cache is partitioned by browser session and role.
+Greeting, CRE, Local Knowledge, and memory-enabled turns bypass response
+caching. Visitor hits are possible only within the same visitor session.
 
 ## Policy
 
 - Cache only successful LLM responses.
 - Do not cache local responses.
 - Do not cache provider errors, missing API key errors, timeouts, or empty responses.
-- Normalize prompts before lookup: lowercase, trim, collapse whitespace, and remove trailing punctuation.
-- Default TTL: 24 hours.
+- Only simple explanation prompts are normalized; code, literals, and ambiguous text remain exact.
+- Default administrator TTL: 24 hours. Visitors use at most 60 seconds.
+- Partitions and entries are bounded. Role rotation discards the previous partition.
 
 ## Analytics
 
@@ -19,8 +22,8 @@ The cache tracks hits, misses, active entries, LLM calls, estimated API calls sa
 ## API
 
 - `GET /cache/stats`: cache analytics.
-- `GET /cache/entries`: development-only cache entry inspection.
-- `DELETE /cache`: clear all entries and counters.
+- `GET /cache/entries`: development-only inspection of the administrator's own session.
+- `DELETE /cache`: clear the caller's session entries and counters.
 - `DELETE /cache/{key}`: delete one entry by raw or normalized key.
 
 ## Future Redis Migration
